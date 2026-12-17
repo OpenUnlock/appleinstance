@@ -63,7 +63,7 @@ concurrency:
 jobs:
   session:
     runs-on: macos-14
-    timeout-minutes: 12
+    timeout-minutes: 18
     env:
       GITHUB_TOKEN: ${{ github.token }}
       STATE_BRANCH: ${{ inputs.persistence_branch }}
@@ -81,6 +81,42 @@ jobs:
       - name: Restore session state
         shell: bash
         run: .github/scripts/appleinstance-session.sh prepare
+
+      - name: Start browser-accessible remote desktop
+        env:
+          VNC_PASSWORD: ${{ secrets.APPLEINSTANCE_VNC_PASSWORD }}
+        shell: bash
+        run: |
+          if [[ -z "$VNC_PASSWORD" ]]; then
+            echo "::notice title=Remote desktop not exposed::Set the APPLEINSTANCE_VNC_PASSWORD Actions secret to create the automatic Cloudflare WebSocket endpoint."
+            exit 0
+          fi
+          if (( ${#VNC_PASSWORD} > 8 )); then
+            echo "::error title=Invalid VNC password::APPLEINSTANCE_VNC_PASSWORD must be 8 characters or fewer for legacy macOS VNC authentication."
+            exit 1
+          fi
+          brew install --quiet cloudflared websockify
+          sudo /System/Library/CoreServices/RemoteManagement/ARDAgent.app/Contents/Resources/kickstart \
+            -activate -configure -access -on -users "$USER" -privs -all \
+            -clientopts -setvnclegacy -vnclegacy yes -setvncpw -vncpw "$VNC_PASSWORD" \
+            -restart -agent
+          nohup websockify 127.0.0.1:6080 127.0.0.1:5900 >"$RUNNER_TEMP/websockify.log" 2>&1 &
+          nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:6080 >"$RUNNER_TEMP/cloudflared.log" 2>&1 &
+          for _ in {1..30}; do
+            endpoint="$(grep -Eo 'https://[-a-zA-Z0-9]+\.trycloudflare\.com' "$RUNNER_TEMP/cloudflared.log" | head -1 || true)"
+            if [[ -n "$endpoint" ]]; then
+              echo "REMOTE_WEBSOCKET_URL=${endpoint/https:/wss:}" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error title=Tunnel unavailable::Cloudflare did not provide a quick-tunnel URL."
+          cat "$RUNNER_TEMP/cloudflared.log"
+          exit 1
+
+      - name: Publish remote endpoint
+        shell: bash
+        run: .github/scripts/appleinstance-session.sh save
 
       - name: Run macOS session
         shell: bash

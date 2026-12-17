@@ -103,14 +103,9 @@ save_state() {
     if git -C "$state_checkout" show-ref --verify --quiet "refs/remotes/origin/$STATE_BRANCH"; then
       git -C "$state_checkout" reset --quiet --hard "origin/$STATE_BRANCH"
     fi
-    if [[ "$PERSISTENCE_MODE" != "artifact" ]]; then
-      rm -rf "${state_checkout}/${STATE_PATH}/workspace"
-      mkdir -p "${state_checkout}/${STATE_PATH}"
-      cp -R "$snapshot/workspace" "${state_checkout}/${STATE_PATH}/workspace"
-
-      SNAPSHOT_MANIFEST="$snapshot/manifest.json" \
-      TARGET_MANIFEST="${state_checkout}/${STATE_PATH}/manifest.json" \
-      python3 - <<'PY'
+    SNAPSHOT_MANIFEST="$snapshot/manifest.json" \
+    TARGET_MANIFEST="${state_checkout}/${STATE_PATH}/manifest.json" \
+    python3 - <<'PY'
 import json
 import os
 from pathlib import Path
@@ -119,6 +114,10 @@ data = json.loads(Path(os.environ["SNAPSHOT_MANIFEST"]).read_text())
 data["commit_sha"] = os.environ.get("HEAD_SHA", "")
 Path(os.environ["TARGET_MANIFEST"]).write_text(json.dumps(data, indent=2) + "\n")
 PY
+    if [[ "$PERSISTENCE_MODE" != "artifact" ]]; then
+      rm -rf "${state_checkout}/${STATE_PATH}/workspace"
+      mkdir -p "${state_checkout}/${STATE_PATH}"
+      cp -R "$snapshot/workspace" "${state_checkout}/${STATE_PATH}/workspace"
     fi
     mkdir -p "$(dirname "${state_checkout}/${control_path}")"
     printf '{"command":"idle","run_id":"%s"}\n' "$GITHUB_RUN_ID" > "${state_checkout}/${control_path}"
@@ -132,14 +131,15 @@ PY
 }
 
 read_control() {
-  git fetch --quiet origin "$STATE_BRANCH" || return 1
-  git show "origin/${STATE_BRANCH}:${control_path}" 2>/dev/null || true
+  git -C "$state_checkout" fetch --quiet origin "$STATE_BRANCH:refs/remotes/origin/$STATE_BRANCH" || return 1
+  git -C "$state_checkout" show "origin/${STATE_BRANCH}:${control_path}" 2>/dev/null || true
 }
 
 run_session() {
   local started elapsed control command command_run
   started="$(date +%s)"
-  trap 'save_state >/dev/null 2>&1 || true' EXIT INT TERM
+  trap 'trap - EXIT INT TERM; save_state >/dev/null 2>&1 || true' EXIT
+  trap 'trap - EXIT INT TERM; save_state >/dev/null 2>&1 || true; exit 130' INT TERM
   while true; do
     elapsed=$(( $(date +%s) - started ))
     if (( elapsed >= SESSION_SECONDS )); then

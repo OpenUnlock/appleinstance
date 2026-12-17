@@ -64,6 +64,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .placeholder-icon { display: grid; place-items: center; width: 58px; height: 58px; margin: auto; border: 1px solid #343d50; border-radius: 16px; color: #cabdf6; background: #151625; font-size: 25px; }
 .viewer-toolbar { gap: 8px; flex-wrap: wrap; padding: 12px; border-top: 1px solid var(--border); background: #0d111a; }
 .endpoint-field { flex: 1 1 300px; display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: 11px; font-weight: 700; }
+.vnc-password-field { flex-basis: 180px; }
 input, select, textarea { width: 100%; min-height: 40px; padding: 9px 11px; border: 1px solid #333e52; border-radius: 8px; outline: 0; color: #f1f5f9; background: #0c111b; }
 textarea { resize: vertical; }
 input:focus, select:focus, textarea:focus { border-color: #8b5cf6; box-shadow: 0 0 0 3px #8b5cf622; }

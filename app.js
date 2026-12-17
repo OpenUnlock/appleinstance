@@ -54,6 +54,7 @@
     config = { ...next };
     const persisted = { ...config };
     delete persisted.pat;
+    delete persisted.remoteWebsocketUrl;
     localStorage.setItem(CONFIG_KEY, JSON.stringify(persisted));
     populateFields();
     if (showMessage) toast("Configuration saved. The PAT was not stored.", "success");
@@ -113,6 +114,9 @@
     $("run-status-dot").className = "status-dot";
     $("save-button").disabled = true;
     $("stop-button").disabled = true;
+    $("vnc-password").value = "";
+    $("websocket-url").value = "";
+    disconnectViewer();
     updatePatStatus();
     toast("PAT forgotten and active UI session state cleared.", "success");
   }
@@ -390,6 +394,10 @@
       row.append(link, time);
       list.appendChild(row);
     });
+    if (commitsResult.status === "fulfilled" && commitsResult.value[0]) {
+      const latest = commitsResult.value[0];
+      $("saved-commit").replaceChildren(runLink(latest.sha.slice(0, 12), latest.html_url));
+    }
   }
 
   function setViewerStatus(text, type = "muted") {
@@ -411,7 +419,8 @@
       rfb = new RFB($("vnc-target"), url, {
         shared: true,
         viewOnly: false,
-        focusOnClick: true
+        focusOnClick: true,
+        ...($("vnc-password").value ? { credentials: { password: $("vnc-password").value } } : {})
       });
       rfb.scaleViewport = fitToScreen;
       rfb.clipViewport = fitToScreen;
@@ -425,6 +434,10 @@
         $("viewer-placeholder").hidden = false;
       });
       rfb.addEventListener("securityfailure", () => setViewerStatus("Security error", "bad"));
+      rfb.addEventListener("credentialsrequired", () => {
+        if ($("vnc-password").value) rfb.sendCredentials({ password: $("vnc-password").value });
+        else setViewerStatus("VNC password required", "warn");
+      });
     } catch {
       rfb = null;
       setViewerStatus("Error", "bad");
