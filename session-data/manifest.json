@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-17T20:29:00Z",
+  "timestamp": "2026-12-17T20:29:02Z",
   "run_id": "50146442256",
   "run_url": "https://github.com/OpenUnlock/appleinstance/actions/runs/50146442256",
   "artifact_url": "https://github.com/OpenUnlock/appleinstance/actions/runs/50146442256",
@@ -7,6 +7,6 @@
   "path": "session-data",
   "notes": "",
   "websocket_url": "",
-  "commit_sha": "91cb10c2d0b19be69cf6ef15cbf8ab44d0096724",
+  "commit_sha": "0621e16fb169589c37a30bc8f7d9f47bea201408",
   "files": []
 }
