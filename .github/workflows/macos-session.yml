@@ -106,6 +106,7 @@ jobs:
             endpoint="$(grep -Eo 'https://[-a-zA-Z0-9]+\.trycloudflare\.com' "$RUNNER_TEMP/cloudflared.log" | head -1 || true)"
             if [[ -n "$endpoint" ]]; then
               echo "REMOTE_WEBSOCKET_URL=${endpoint/https:/wss:}" >> "$GITHUB_ENV"
+              echo "Tunnel endpoint ready: ${endpoint/https:/wss:}"
               exit 0
             fi
             sleep 2
