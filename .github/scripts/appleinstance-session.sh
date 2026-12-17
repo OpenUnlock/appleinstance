@@ -18,7 +18,7 @@ control_path="${STATE_PATH}/control.json"
 
 validate_relative_path() {
   case "$1" in
-    ""|/*|*..*|"."*) echo "Unsafe path rejected: $1" >&2; exit 2 ;;
+    ""|/*|*..*|"."|"./"*) echo "Unsafe path rejected: $1" >&2; exit 2 ;;
   esac
 }
 
@@ -81,6 +81,7 @@ manifest = {
     "path": os.environ["STATE_PATH"],
     "notes": os.environ.get("SESSION_NOTES", ""),
     "websocket_url": os.environ.get("REMOTE_WEBSOCKET_URL", ""),
+    "commit_sha": os.environ.get("HEAD_SHA", ""),
     "files": files,
 }
 Path(os.environ["SNAPSHOT_DIR"]).parent.joinpath("manifest.json").write_text(
@@ -92,45 +93,56 @@ PY
 save_state() {
   export SAVE_TIMESTAMP
   SAVE_TIMESTAMP="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-  build_snapshot
+  export HEAD_SHA=""
 
-  rm -rf "$artifact_state"
-  mkdir -p "$artifact_state"
-  cp -R "$snapshot/." "$artifact_state/"
-
-  if [[ "$PERSISTENCE_MODE" == "branch" || "$PERSISTENCE_MODE" == "both" || "$PERSISTENCE_MODE" == "artifact" ]]; then
+  if [[ "$PERSISTENCE_MODE" == "branch" || "$PERSISTENCE_MODE" == "both" ]]; then
+    if [[ ! -d "$state_checkout/.git" ]]; then
+      prepare_state_checkout
+    fi
     git -C "$state_checkout" fetch --quiet origin "$STATE_BRANCH" || true
     if git -C "$state_checkout" show-ref --verify --quiet "refs/remotes/origin/$STATE_BRANCH"; then
       git -C "$state_checkout" reset --quiet --hard "origin/$STATE_BRANCH"
     fi
+    HEAD_SHA="$(git -C "$state_checkout" rev-parse HEAD 2>/dev/null || true)"
+  fi
+
+  build_snapshot
+
+  if [[ "$PERSISTENCE_MODE" == "artifact" || "$PERSISTENCE_MODE" == "both" ]]; then
+    rm -rf "$artifact_state"
+    mkdir -p "$artifact_state"
+    cp -R "$snapshot/." "$artifact_state/"
+  fi
+
+  if [[ "$PERSISTENCE_MODE" == "branch" || "$PERSISTENCE_MODE" == "both" ]]; then
     SNAPSHOT_MANIFEST="$snapshot/manifest.json" \
     TARGET_MANIFEST="${state_checkout}/${STATE_PATH}/manifest.json" \
-    python3 - <<'PY'
-import json
-import os
-from pathlib import Path
+    mkdir -p "${state_checkout}/${STATE_PATH}"
+    cp "$snapshot/manifest.json" "${state_checkout}/${STATE_PATH}/manifest.json"
 
-data = json.loads(Path(os.environ["SNAPSHOT_MANIFEST"]).read_text())
-data["commit_sha"] = os.environ.get("HEAD_SHA", "")
-Path(os.environ["TARGET_MANIFEST"]).write_text(json.dumps(data, indent=2) + "\n")
-PY
-    if [[ "$PERSISTENCE_MODE" != "artifact" ]]; then
-      rm -rf "${state_checkout}/${STATE_PATH}/workspace"
-      mkdir -p "${state_checkout}/${STATE_PATH}"
-      cp -R "$snapshot/workspace" "${state_checkout}/${STATE_PATH}/workspace"
-    fi
+    rm -rf "${state_checkout}/${STATE_PATH}/workspace"
+    mkdir -p "${state_checkout}/${STATE_PATH}"
+    cp -R "$snapshot/workspace" "${state_checkout}/${STATE_PATH}/workspace"
+
     mkdir -p "$(dirname "${state_checkout}/${control_path}")"
     printf '{"command":"idle","run_id":"%s"}\n' "$GITHUB_RUN_ID" > "${state_checkout}/${control_path}"
+
     git -C "$state_checkout" add "$STATE_PATH"
     if git -C "$state_checkout" diff --cached --quiet; then
-      return
+      echo "No changes to commit to ${STATE_BRANCH}."
+      return 0
     fi
     git -C "$state_checkout" commit --quiet -m "Save Apple Instance session ${GITHUB_RUN_ID}"
+    HEAD_SHA="$(git -C "$state_checkout" rev-parse HEAD 2>/dev/null || true)"
     git -C "$state_checkout" push --quiet -u origin "$STATE_BRANCH"
+    echo "Saved state to branch ${STATE_BRANCH} at commit ${HEAD_SHA}."
   fi
 }
 
 read_control() {
+  if [[ ! -d "$state_checkout/.git" ]]; then
+    return 1
+  fi
   git -C "$state_checkout" fetch --quiet origin "$STATE_BRANCH:refs/remotes/origin/$STATE_BRANCH" || return 1
   git -C "$state_checkout" show "origin/${STATE_BRANCH}:${control_path}" 2>/dev/null || true
 }
@@ -143,21 +155,24 @@ run_session() {
   esac
   session_seconds=$((SESSION_MINUTES * 60))
   started="$(date +%s)"
-  trap 'trap - EXIT INT TERM; save_state >/dev/null 2>&1 || true' EXIT
-  trap 'trap - EXIT INT TERM; save_state >/dev/null 2>&1 || true; exit 130' INT TERM
+  trap 'trap - EXIT INT TERM; save_state || true' EXIT
+  trap 'trap - EXIT INT TERM; save_state || true; exit 130' INT TERM
   while true; do
     elapsed=$(( $(date +%s) - started ))
     if (( elapsed >= session_seconds )); then
       break
     fi
-    control="$(read_control || true)"
-    command="$(printf '%s' "$control" | python3 -c 'import json,sys; data=sys.stdin.read(); print(json.loads(data).get("command","") if data else "")' 2>/dev/null || true)"
-    command_run="$(printf '%s' "$control" | python3 -c 'import json,sys; data=sys.stdin.read(); print(json.loads(data).get("run_id","") if data else "")' 2>/dev/null || true)"
-    if [[ "$command_run" == "$GITHUB_RUN_ID" && "$command" == "checkpoint" ]]; then
-      save_state
-      sleep 2
-    elif [[ "$command_run" == "$GITHUB_RUN_ID" && "$command" == "stop" ]]; then
-      break
+    if [[ "$PERSISTENCE_MODE" == "branch" || "$PERSISTENCE_MODE" == "both" ]]; then
+      control="$(read_control || true)"
+      command="$(printf '%s' "$control" | python3 -c 'import json,sys; data=sys.stdin.read(); print(json.loads(data).get("command","") if data else "")' 2>/dev/null || true)"
+      command_run="$(printf '%s' "$control" | python3 -c 'import json,sys; data=sys.stdin.read(); print(json.loads(data).get("run_id","") if data else "")' 2>/dev/null || true)"
+      if [[ "$command_run" == "$GITHUB_RUN_ID" && "$command" == "checkpoint" ]]; then
+        save_state
+        sleep 2
+        continue
+      elif [[ "$command_run" == "$GITHUB_RUN_ID" && "$command" == "stop" ]]; then
+        break
+      fi
     fi
     sleep 10
   done
@@ -165,23 +180,29 @@ run_session() {
 
 case "$command" in
   prepare)
-    prepare_state_checkout
-    restore_state
-    if [[ ! -f "${state_checkout}/${control_path}" ]]; then
-      mkdir -p "$(dirname "${state_checkout}/${control_path}")"
-      printf '{"command":"idle","run_id":"%s"}\n' "$GITHUB_RUN_ID" > "${state_checkout}/${control_path}"
-      git -C "$state_checkout" add "$STATE_PATH"
-      git -C "$state_checkout" commit --quiet -m "Initialize Apple Instance session controls"
-      git -C "$state_checkout" push --quiet -u origin "$STATE_BRANCH"
+    if [[ "$PERSISTENCE_MODE" == "branch" || "$PERSISTENCE_MODE" == "both" ]]; then
+      prepare_state_checkout
+      restore_state
+      if [[ ! -f "${state_checkout}/${control_path}" ]]; then
+        mkdir -p "$(dirname "${state_checkout}/${control_path}")"
+        printf '{"command":"idle","run_id":"%s"}\n' "$GITHUB_RUN_ID" > "${state_checkout}/${control_path}"
+        git -C "$state_checkout" add "$STATE_PATH"
+        git -C "$state_checkout" commit --quiet -m "Initialize Apple Instance session controls"
+        git -C "$state_checkout" push --quiet -u origin "$STATE_BRANCH"
+      fi
+    else
+      mkdir -p "$session_workspace"
     fi
     ;;
   save)
-    prepare_state_checkout
     save_state
     ;;
   run)
-    prepare_state_checkout
-    restore_state
+    if [[ "$PERSISTENCE_MODE" == "branch" || "$PERSISTENCE_MODE" == "both" ]]; then
+      if [[ ! -d "$state_checkout/.git" ]]; then
+        prepare_state_checkout
+      fi
+    fi
     run_session
     ;;
   *)
