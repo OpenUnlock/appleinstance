@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Apple Instance Control Panel</title>
+    <link rel="stylesheet" href="styles.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">◆</span>
+          <div>
+            <strong>Apple Instance</strong>
+            <span>macOS runner control plane</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span id="pat-status" class="badge badge-muted">No PAT in memory</span>
+          <button id="open-admin" class="button button-secondary" type="button">Admin Panel</button>
+        </div>
+      </header>
+
+      <section class="session-bar" aria-label="Session controls">
+        <div class="session-summary">
+          <span id="run-status-dot" class="status-dot"></span>
+          <div>
+            <strong id="run-status">No active session</strong>
+            <span id="run-detail">Configure the workflow to get started.</span>
+          </div>
+        </div>
+        <div class="session-actions">
+          <button id="refresh-button" class="button button-quiet" type="button">Refresh</button>
+          <button id="save-button" class="button button-secondary" type="button" disabled>Save State Now</button>
+          <button id="stop-button" class="button button-danger" type="button" disabled>Stop &amp; Save</button>
+        </div>
+      </section>
+
+      <main class="main-grid">
+        <section class="viewer-card">
+          <div class="card-header">
+            <div>
+              <span class="eyebrow">Remote desktop</span>
+              <h1>Session viewport</h1>
+            </div>
+            <span id="viewer-status" class="badge badge-muted">Disconnected</span>
+          </div>
+          <div id="viewer-frame" class="viewer-frame">
+            <div id="vnc-target" class="vnc-target" aria-label="Remote desktop canvas"></div>
+            <div id="viewer-placeholder" class="viewer-placeholder">
+              <div class="placeholder-icon" aria-hidden="true">⌘</div>
+              <h2>Ready for a macOS session</h2>
+              <p>Start a runner, enter its secure WebSocket URL, then connect.</p>
+            </div>
+          </div>
+          <div class="viewer-toolbar">
+            <label class="endpoint-field">
+              <span>WebSocket / VNC endpoint</span>
+              <input id="websocket-url" type="url" placeholder="wss://your-tunnel.example/session" autocomplete="off" spellcheck="false">
+            </label>
+            <button id="connect-button" class="button button-primary" type="button">Connect</button>
+            <button id="disconnect-button" class="button button-secondary" type="button">Disconnect</button>
+            <button id="fullscreen-button" class="button button-quiet" type="button" title="Toggle fullscreen">Fullscreen</button>
+            <button id="scale-button" class="button button-quiet" type="button" aria-pressed="true">Fit</button>
+            <button id="cad-button" class="button button-quiet" type="button" title="Send Control-Alt-Delete">Ctrl + Alt + Del</button>
+          </div>
+        </section>
+
+        <aside class="side-stack">
+          <section class="info-card">
+            <div class="card-header compact">
+              <div>
+                <span class="eyebrow">Session output</span>
+                <h2>Latest checkpoint</h2>
+              </div>
+            </div>
+            <dl class="checkpoint-list">
+              <div><dt>Commit</dt><dd id="saved-commit">—</dd></div>
+              <div><dt>Location</dt><dd id="saved-location">—</dd></div>
+              <div><dt>Saved</dt><dd id="saved-time">—</dd></div>
+              <div><dt>Artifact</dt><dd id="saved-artifact">—</dd></div>
+            </dl>
+          </section>
+          <section class="info-card">
+            <div class="card-header compact">
+              <div>
+                <span class="eyebrow">Recovery</span>
+                <h2>Saved states</h2>
+              </div>
+            </div>
+            <div id="saved-states" class="saved-states">
+              <p class="empty-state">No saved states loaded.</p>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <div id="toast-region" class="toast-region" role="status" aria-live="polite"></div>
+
+    <div id="admin-overlay" class="modal-overlay" hidden>
+      <section class="admin-panel" role="dialog" aria-modal="true" aria-labelledby="admin-title">
+        <div class="admin-header">
+          <div>
+            <span class="eyebrow">Configuration</span>
+            <h2 id="admin-title">Admin Panel</h2>
+          </div>
+          <button id="close-admin" class="icon-button" type="button" aria-label="Close admin panel">×</button>
+        </div>
+
+        <div class="admin-scroll">
+          <div class="notice">
+            The PAT exists only in JavaScript runtime memory. It is removed by a page reload or the Forget action and is never included in saved configuration.
+          </div>
+
+          <form id="admin-form">
+            <div class="form-grid">
+              <label>
+                GitHub owner
+                <input id="owner" name="owner" required autocomplete="off" placeholder="OpenUnlock">
+              </label>
+              <label>
+                Repository
+                <input id="repo" name="repo" required autocomplete="off" placeholder="appleinstance">
+              </label>
+              <label class="field-wide">
+                Workflow filename or ID
+                <input id="workflow" name="workflow" required autocomplete="off" placeholder="macos-session.yml">
+              </label>
+              <label>
+                Source ref
+                <input id="ref" name="ref" autocomplete="off" placeholder="main">
+              </label>
+              <label>
+                Persistence branch
+                <input id="persistenceBranch" name="persistenceBranch" autocomplete="off" placeholder="session-state">
+              </label>
+              <label class="field-wide">
+                Persistence folder
+                <input id="persistencePath" name="persistencePath" autocomplete="off" placeholder="session-data">
+              </label>
+              <label class="field-wide">
+                Runner workspace folder
+                <input id="workspacePath" name="workspacePath" autocomplete="off" placeholder="session-workspace">
+              </label>
+              <label class="field-wide">
+                Remote WebSocket URL
+                <input id="remoteWebsocketUrl" name="remoteWebsocketUrl" type="url" autocomplete="off" placeholder="Optional wss:// endpoint published in the manifest">
+              </label>
+              <label class="field-wide">
+                Persistence mode
+                <select id="persistenceMode" name="persistenceMode">
+                  <option value="both">Push branch + upload artifact</option>
+                  <option value="branch">Push to dedicated branch only</option>
+                  <option value="artifact">Upload workflow artifact only</option>
+                </select>
+              </label>
+              <label class="checkbox-field field-wide">
+                <input id="restore" name="restore" type="checkbox" checked>
+                Restore the latest persisted state before starting
+              </label>
+              <label class="field-wide">
+                Session notes
+                <textarea id="notes" name="notes" rows="2" placeholder="Optional notes stored in the session manifest"></textarea>
+              </label>
+            </div>
+
+            <div class="form-section">
+              <div class="section-heading">
+                <h3>GitHub token</h3>
+                <span id="panel-pat-status" class="badge badge-muted">Not loaded</span>
+              </div>
+              <label>
+                Personal Access Token
+                <span class="password-control">
+                  <input id="pat" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+                  <button id="toggle-pat" class="input-action" type="button" aria-label="Show token">Show</button>
+                </span>
+              </label>
+              <div class="button-row">
+                <button id="save-pat" class="button button-primary" type="button">Save in Memory</button>
+                <button id="forget-pat" class="button button-danger-outline" type="button">Forget PAT</button>
+              </div>
+            </div>
+
+            <div class="form-section safety-note">
+              <strong>Persistence safety</strong>
+              <p>Temporary caches, package managers, logs, private keys, credentials, and files larger than 20 MB are excluded by the runner snapshot. Never place secrets in the selected workspace.</p>
+            </div>
+          </form>
+        </div>
+
+        <div class="admin-footer">
+          <button id="save-config" class="button button-secondary" type="button">Save Configuration</button>
+          <button id="start-button" class="button button-primary" type="button">Start macOS Runner</button>
+        </div>
+      </section>
+    </div>
+
+    <script src="app.js" defer></script>
+  </body>
+</html>

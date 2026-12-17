@@ -1,0 +1,101 @@
+name: macOS Session
+
+on:
+  workflow_dispatch:
+    inputs:
+      persistence_mode:
+        description: branch, artifact, or both
+        required: true
+        type: choice
+        default: both
+        options:
+          - both
+          - branch
+          - artifact
+      persistence_branch:
+        description: Dedicated state branch
+        required: true
+        type: string
+        default: session-state
+      persistence_path:
+        description: Folder within the state branch
+        required: true
+        type: string
+        default: session-data
+      workspace_path:
+        description: Relative workspace to restore and save
+        required: true
+        type: string
+        default: session-workspace
+      restore:
+        description: Restore the previous snapshot
+        required: true
+        type: boolean
+        default: true
+      session_minutes:
+        description: Session length (5–10 minutes)
+        required: true
+        type: choice
+        default: "10"
+        options:
+          - "5"
+          - "6"
+          - "7"
+          - "8"
+          - "9"
+          - "10"
+      session_notes:
+        description: Notes for the session manifest
+        required: false
+        type: string
+      remote_websocket_url:
+        description: Optional externally hosted wss endpoint to publish
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: appleinstance-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  session:
+    runs-on: macos-14
+    timeout-minutes: 12
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      STATE_BRANCH: ${{ inputs.persistence_branch }}
+      STATE_PATH: ${{ inputs.persistence_path }}
+      WORKSPACE_PATH: ${{ inputs.workspace_path }}
+      PERSISTENCE_MODE: ${{ inputs.persistence_mode }}
+      RESTORE_STATE: ${{ inputs.restore }}
+      SESSION_NOTES: ${{ inputs.session_notes }}
+      REMOTE_WEBSOCKET_URL: ${{ inputs.remote_websocket_url }}
+      SESSION_SECONDS: ${{ fromJSON(inputs.session_minutes) * 60 }}
+    steps:
+      - name: Check out workflow scripts
+        uses: actions/checkout@v4
+
+      - name: Restore session state
+        shell: bash
+        run: .github/scripts/appleinstance-session.sh prepare
+
+      - name: Run macOS session
+        shell: bash
+        run: .github/scripts/appleinstance-session.sh run
+
+      - name: Save and clean up session
+        if: always()
+        shell: bash
+        run: .github/scripts/appleinstance-session.sh save
+
+      - name: Upload session artifact
+        if: always() && (inputs.persistence_mode == 'artifact' || inputs.persistence_mode == 'both')
+        uses: actions/upload-artifact@v4
+        with:
+          name: appleinstance-${{ github.event.repository.name }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/appleinstance-artifact-state
+          if-no-files-found: warn
+          retention-days: 7
