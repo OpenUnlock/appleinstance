@@ -73,7 +73,7 @@ jobs:
       RESTORE_STATE: ${{ inputs.restore }}
       SESSION_NOTES: ${{ inputs.session_notes }}
       REMOTE_WEBSOCKET_URL: ${{ inputs.remote_websocket_url }}
-      SESSION_SECONDS: ${{ fromJSON(inputs.session_minutes) * 60 }}
+      SESSION_MINUTES: ${{ inputs.session_minutes }}
     steps:
       - name: Check out workflow scripts
         uses: actions/checkout@v4

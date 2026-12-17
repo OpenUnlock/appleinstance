@@ -136,13 +136,18 @@ read_control() {
 }
 
 run_session() {
-  local started elapsed control command command_run
+  local started elapsed control command command_run session_seconds
+  case "${SESSION_MINUTES:-}" in
+    5|6|7|8|9|10) ;;
+    *) echo "SESSION_MINUTES must be between 5 and 10." >&2; exit 2 ;;
+  esac
+  session_seconds=$((SESSION_MINUTES * 60))
   started="$(date +%s)"
   trap 'trap - EXIT INT TERM; save_state >/dev/null 2>&1 || true' EXIT
   trap 'trap - EXIT INT TERM; save_state >/dev/null 2>&1 || true; exit 130' INT TERM
   while true; do
     elapsed=$(( $(date +%s) - started ))
-    if (( elapsed >= SESSION_SECONDS )); then
+    if (( elapsed >= session_seconds )); then
       break
     fi
     control="$(read_control || true)"
